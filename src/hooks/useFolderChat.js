@@ -94,6 +94,21 @@ export default function useFolderChat(feed) {
       result.skipped ? `${result.skipped} skipped: empty, or the context budget is full.` : '',
     ].filter(Boolean).join(' '));
   };
+  // Practice uses only the picked notes, without opening or disturbing the chat panel itself.
+  const useOnly = items => {
+    if (busy || saving) return false;
+    const context = session.context.map(source => ({ ...source, enabled: false }));
+    const result = addSources(context, items.map(passage));
+    setCleared(null);
+    setSelection(null);
+    change({ ...session, context: result.context });
+    setNotice([
+      result.added ? `Added ${result.added} ${result.added === 1 ? 'note' : 'notes'}.` : 'Added no new notes.',
+      result.present ? `${result.present} already collected.` : '',
+      result.skipped ? `${result.skipped} skipped: empty, or the context budget is full.` : '',
+    ].filter(Boolean).join(' '));
+    return true;
+  };
   // Ask about one note without losing the rest: the others stay collected but unchecked.
   const focus = item => {
     if (busy || saving) return;
@@ -203,7 +218,7 @@ export default function useFolderChat(feed) {
   };
 
   return { open, setOpen, session, change, dirty, busy, saving, answer, question, setQuestion, filename, setFilename,
-    error, notice, providers, connecting, connect, selection, capture, add, addAll, focus, ask, save, copy, load, reset,
+    error, notice, providers, connecting, connect, selection, capture, add, addAll, useOnly, focus, ask, save, copy, load, reset,
     clearContext, restoreContext, cleared, focusTick,
     stop: () => controller.current?.abort(), isLocal: Boolean(base) };
 }

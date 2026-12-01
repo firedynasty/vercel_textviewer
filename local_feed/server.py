@@ -33,6 +33,10 @@ TYPES = {
 IGNORED = {'node_modules', '__pycache__'}
 EDITOR_APP = 'CotEditor'
 EDITABLE = ('.txt', '.md', '.markdown')
+CHAT_PAGES = (
+    'tutor', 'teacher', 'topic_teacher', 'literature_teacher',
+    'economic_teacher', 'spiritual_teacher', 'quiz-chat',
+)
 
 
 def visible(relative):
@@ -134,6 +138,21 @@ def open_in_desktop_app(folder, relative, editor=False):
     if result.returncode != 0:
         raise ValueError((result.stderr.strip().splitlines() or ['No desktop app is set up to open this file.'])[-1][:300])
     return str(path.relative_to(folder))
+
+
+def open_chat_page(page):
+    """Open one of the supported Vercel chat pages through the neighbouring checkout's launcher."""
+    if page not in CHAT_PAGES:
+        raise ValueError('Choose a supported chat page.')
+    script = REPO.parent / 'vercel_flashcards' / 'tools' / 'open_vercel.py'
+    if not script.is_file():
+        raise ValueError(f'Chat page launcher not found: {script}')
+    result = subprocess.run([sys.executable, str(script), page],
+                            cwd=str(script.parent.parent), capture_output=True, text=True, timeout=20)
+    if result.returncode != 0:
+        message = (result.stderr or '').strip().splitlines()
+        raise ValueError((message or [f'Could not open {page}.'])[-1][:300])
+    return page
 
 
 class Feed:
@@ -312,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
                 html = html.replace('</head>', f'<script>window.__LOCAL_FEED__={config};</script></head>')
                 return self.reply(200, html.encode(), 'text/html; charset=utf-8')
             if route == '/api/ping':
-                return self.reply(200, {'folder': str(self.server.feed.folder), 'pid': os.getpid(), 'version': 5})
+                return self.reply(200, {'folder': str(self.server.feed.folder), 'pid': os.getpid(), 'version': 6})
             if route == '/api/feed':
                 snapshot = self.server.feed.snapshot(query.get('recursive') == ['1'])
                 snapshot['fingerprint'] = fingerprint(snapshot)
@@ -372,6 +391,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise ValueError('Expected a rename object.')
                 return self.reply(200, {'path': rename_content(self.server.feed.folder, data.get('path'), data.get('name'))})
+            if route == '/api/chat-page':
+                data = self.read_json(64 * 1024)
+                if not isinstance(data, dict):
+                    raise ValueError('Expected a chat page object.')
+                return self.reply(200, {'page': open_chat_page(data.get('page'))})
             if route == '/api/chat/ask':
                 payload = validate_chat(self.read_json(CHAT_LIMIT))
                 providers = activity_providers(self.server.chat_url)
@@ -529,7 +553,7 @@ def main():
         if args.status:
             print(state['url'] if state else 'No feed is running for this folder.')
             return
-        if state and state.get('version', 1) < 5:
+        if state and state.get('version', 1) < 6:
             request(state, 'stop', 'POST')
             for _ in range(50):
                 if not state_path.exists():

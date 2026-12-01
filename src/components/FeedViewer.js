@@ -4,11 +4,13 @@ import useFolderChat from '../hooks/useFolderChat';
 import useFolderPractice from '../hooks/useFolderPractice';
 import useDropboxFeed from '../hooks/useDropboxFeed';
 import useReadAloud from '../hooks/useReadAloud';
-import { changedPaths, childFolders, filterFeed, scopeItems, scopeTrail, sortItems } from '../utils/feedUtils';
+import { changedPaths, childFolders, filterFeed, folderOf, scopeItems, scopeTrail, sortItems } from '../utils/feedUtils';
 import { CHAT_MARKER, visibleChatMarkdown } from '../utils/chatUtils';
+import { selectionText } from '../utils/selectionUtils';
 import FeedMarkdown from './FeedMarkdown';
 import FeedChat from './FeedChat';
 import FeedPractice from './FeedPractice';
+import FeedFileList, { CHAT_PAGES } from './FeedFileList';
 import { WORKSHEET_MARKER } from '../utils/worksheetUtils';
 import './FeedViewer.css';
 
@@ -181,7 +183,6 @@ function PreviewDialog({ item, onClose }) {
 }
 
 const CHUNK = 15;
-const folderOf = path => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '(top level)');
 const SORTS = { recent: { label: 'Newest', next: 'name' }, name: { label: 'Name A\u2013Z', next: 'folder' }, folder: { label: 'Folder', next: 'recent' } };
 
 export default function FeedViewer({ onOpenReader }) {
@@ -197,6 +198,10 @@ export default function FeedViewer({ onOpenReader }) {
   const [filter, setFilter] = useState('all');
   const [formattedNotes, setFormattedNotes] = useState(true);
   const [selected, setSelected] = useState(null);
+  const [picked, setPicked] = useState(() => new Set());
+  const [selectionStatus, setSelectionStatus] = useState('');
+  const [chatPage, setChatPage] = useState('');
+  const [scrollTarget, setScrollTarget] = useState(null);
   const [limit, setLimit] = useState(40);
   const [dark, setDark] = useState(() => localStorage.getItem('feed-dark') === 'true');
   const [sort, setSort] = useState(() => SORTS[localStorage.getItem('feed-sort')] ? localStorage.getItem('feed-sort') : 'recent');
@@ -240,6 +245,13 @@ export default function FeedViewer({ onOpenReader }) {
   }, [feed.snapshot?.folder, goTo]);
 
   useEffect(() => {
+    setPicked(new Set());
+    setSelectionStatus('');
+    setChatPage('');
+    setScrollTarget(null);
+  }, [feed.snapshot?.folder]);
+
+  useEffect(() => {
     const focusSearch = event => {
       if (event.key === '/' && !selected && !practice.open && !['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) {
         event.preventDefault();
@@ -275,18 +287,46 @@ export default function FeedViewer({ onOpenReader }) {
   const folders = useMemo(() => childFolders(scoped, scope), [scoped, scope]);
   const trail = useMemo(() => scopeTrail(scope), [scope]);
   const filtered = useMemo(() => sortItems(filterFeed(scoped, query, filter), sort), [scoped, query, filter, sort]);
+  const ordered = useMemo(() => sortItems(items || [], sort), [items, sort]);
+  const existingPaths = useMemo(() => new Set((items || []).map(item => item.path)), [items]);
+  const activePicked = useMemo(() => new Set([...picked].filter(path => existingPaths.has(path))), [picked, existingPaths]);
+  const visiblePaths = useMemo(() => new Set(filtered.map(item => item.path)), [filtered]);
+  const pickedItems = useMemo(() => [
+    ...ordered.filter(item => activePicked.has(item.path) && visiblePaths.has(item.path)),
+    ...ordered.filter(item => activePicked.has(item.path) && !visiblePaths.has(item.path)),
+  ], [ordered, activePicked, visiblePaths]);
   // Bulk add covers the notes matching the current filter and search, minus saved chats and worksheets.
   const collectable = useMemo(() => filtered.filter(item => item.type === 'note' && item.text?.trim()
     && !item.chat && !item.worksheet && !item.text.startsWith(CHAT_MARKER) && !item.text.startsWith(WORKSHEET_MARKER)), [filtered]);
-  useEffect(() => { setLimit(40); setChunk(0); scrolling.current?.scrollTo(0, 0); }, [query, filter, sort, scope]);
+  useEffect(() => { setLimit(40); setChunk(0); setScrollTarget(null); scrolling.current?.scrollTo(0, 0); }, [query, filter, sort, scope]);
   const chunkCount = Math.max(1, Math.ceil(filtered.length / CHUNK));
   const currentChunk = Math.min(chunk, chunkCount - 1);
+  const shown = useMemo(() => chunked ? filtered.slice(currentChunk * CHUNK, (currentChunk + 1) * CHUNK) : filtered.slice(0, limit),
+    [chunked, filtered, currentChunk, limit]);
+  const currentPaths = useMemo(() => new Set(chunked ? shown.map(item => item.path) : []), [chunked, shown]);
   // Focus moves to the feed itself, so Space scrolls the new chunk instead of pressing Next again.
   const goToChunk = index => {
+    setScrollTarget(null);
     setChunk(Math.min(Math.max(index, 0), chunkCount - 1));
     scrolling.current?.scrollTo(0, 0);
     scrolling.current?.focus({ preventScroll: true });
   };
+  const jumpToFile = item => {
+    const index = filtered.findIndex(entry => entry.path === item.path);
+    if (index < 0) return;
+    if (chunked) setChunk(Math.floor(index / CHUNK));
+    else setLimit(value => Math.max(value, index + 1));
+    setScrollTarget({ path: item.path });
+  };
+  // The target card exists only after React renders its new chunk or higher scroll-all limit.
+  useEffect(() => {
+    if (!scrollTarget) return;
+    const card = [...(scrolling.current?.querySelectorAll('[data-feed-path]') || [])]
+      .find(element => element.dataset.feedPath === scrollTarget.path);
+    if (!card) return;
+    card.scrollIntoView?.({ block: 'center' });
+    setScrollTarget(null);
+  }, [scrollTarget, shown]);
   // Right-click (or two-finger click): while reading, it stops; otherwise highlighted text is read aloud.
   const readAloud = useReadAloud();
   const readSelection = event => {
@@ -326,7 +366,6 @@ export default function FeedViewer({ onOpenReader }) {
     window.addEventListener('keydown', step);
     return () => window.removeEventListener('keydown', step);
   }, []);
-  const shown = chunked ? filtered.slice(currentChunk * CHUNK, (currentChunk + 1) * CHUNK) : filtered.slice(0, limit);
   useEffect(() => {
     if (!window.IntersectionObserver || !sentinel.current) return;
     const observer = new IntersectionObserver(entries => {
@@ -347,6 +386,43 @@ export default function FeedViewer({ onOpenReader }) {
   const openHandler = useRef(feed.openExternally);
   openHandler.current = feed.openExternally;
   const openInApp = React.useCallback((item, options) => (options ? openHandler.current(item, options) : openHandler.current(item)), []);
+  const togglePicked = (path, checked) => {
+    setPicked(previous => {
+      const next = new Set(previous);
+      if (checked) next.add(path); else next.delete(path);
+      return next;
+    });
+    setSelectionStatus('');
+  };
+  const selectChunk = () => {
+    setPicked(previous => {
+      const next = new Set(previous);
+      for (const item of shown) if (item.type === 'note' && item.text?.trim()) next.add(item.path);
+      return next;
+    });
+    setSelectionStatus('');
+  };
+  const copyPicked = async () => {
+    try {
+      await navigator.clipboard.writeText(selectionText(pickedItems));
+      setSelectionStatus(`Copied ${pickedItems.length} files`);
+    } catch (problem) { setSelectionStatus(problem.message); }
+  };
+  const practisePicked = async () => {
+    try { await navigator.clipboard.writeText(selectionText(pickedItems)); } catch { /* Practice still works without clipboard access. */ }
+    if (chat.useOnly(pickedItems) !== false) practice.launch();
+  };
+  const clearPicked = () => { setPicked(new Set()); setSelectionStatus(''); setChatPage(''); };
+  const openChatPage = async page => {
+    setChatPage('');
+    if (!page) return;
+    try {
+      await navigator.clipboard.writeText(selectionText(pickedItems));
+      await feed.openChatPage(page);
+      const label = CHAT_PAGES.find(([id]) => id === page)?.[1] || page;
+      setSelectionStatus(`Copied. Paste into ${label}.`);
+    } catch (problem) { setSelectionStatus(problem.message); }
+  };
   const leaveChat = action => {
     if (chat.busy || chat.saving || practice.busy || practice.saving) return;
     if ((!chat.dirty && !practice.dirty) || window.confirm('Leave this folder and discard unsaved chat or worksheet changes?')) action();
@@ -373,6 +449,10 @@ export default function FeedViewer({ onOpenReader }) {
       <label className="feed-recursive"><input type="checkbox" checked={recursive} onChange={event => { setRecursive(event.target.checked); if (!event.target.checked) goTo(''); }} /> Include subfolders</label>
       {feed.hasFolder && <button className="feed-chat-launch" aria-expanded={chat.open} onClick={() => chat.setOpen(value => !value)}>Context & chat · {chat.session.context.filter(item => item.enabled !== false).length}</button>}
       <button className="feed-practice-launch" aria-haspopup="dialog" onClick={practice.launch}>Practice worksheets ↗</button>
+      {items !== null && <FeedFileList items={filtered} sort={sort} chunk={currentChunk} chunkSize={CHUNK}
+        chunked={chunked} chunkItems={shown} currentPaths={currentPaths} picked={activePicked} onToggle={togglePicked}
+        onSelectChunk={selectChunk} onOpen={jumpToFile} onCopy={copyPicked} onPractise={practisePicked} onClear={clearPicked}
+        status={selectionStatus} showChatPages={feed.isServer && !feed.stopped} chatPage={chatPage} onChatPage={openChatPage} />}
       <div className="feed-sidebar-bottom"><button onClick={() => leaveChat(onOpenReader)}>Open file reader ↗</button><button onClick={() => setDark(value => !value)}>{dark ? 'Light appearance' : 'Dark appearance'}</button>{feed.isServer && !feed.stopped && <button onClick={() => leaveChat(feed.stop)}>Stop local server</button>}{feed.isDropbox && <button onClick={() => leaveChat(dropbox.signOut)}>Sign out of Dropbox</button>}</div>
     </aside>
     <main className="feed-main">

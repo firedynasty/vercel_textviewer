@@ -181,6 +181,17 @@ export default function useLiveFeed(recursive, retainedItems, dropbox) {
     return result.path;
   };
 
+  const openChatPage = async page => {
+    if (!server) throw new Error('Open this folder with the Finder Quick Action to open a chat page.');
+    if (stopped) throw new Error('Reopen the folder to reconnect before opening a chat page.');
+    const response = await fetch(`${server.base}/api/chat-page`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ page }),
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not open this chat page.');
+    return result.page;
+  };
+
   // Rename a file in place: same folder, same extension, never replacing another file.
   const renameItem = async (item, name) => {
     if (stopped) throw new Error('Reopen the folder to reconnect before renaming.');
@@ -237,7 +248,7 @@ export default function useLiveFeed(recursive, retainedItems, dropbox) {
   };
 
   return {
-    snapshot, error, loading, stopped, chooseFolder, stop, saveNote, renameItem, openExternally,
+    snapshot, error, loading, stopped, chooseFolder, stop, saveNote, renameItem, openExternally, openChatPage,
     readChat: item => readSaved(item, 'chat', CHAT_MARKER),
     readWorksheet: item => readSaved(item, 'practice', WORKSHEET_MARKER),
     refresh: () => {

@@ -1,5 +1,7 @@
 export const NOTE_LIMIT = 256 * 1024;
 
+export const folderOf = path => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '(top level)');
+
 export function feedType(name) {
   const extension = name.split('.').pop().toLowerCase();
   if (['txt', 'md', 'markdown', 'docx'].includes(extension)) return 'note';

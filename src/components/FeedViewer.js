@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import useLiveFeed from '../hooks/useLiveFeed';
 import useFolderChat from '../hooks/useFolderChat';
 import useFolderPractice from '../hooks/useFolderPractice';
@@ -104,9 +104,20 @@ const FeedCard = memo(function FeedCard({ item, onExpand, formatted, chat, pract
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const copyTimer = useRef(null);
+  const cardRef = useRef(null);
+  const collapseScroll = useRef(false);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   // Follow the navbar's Expand all / Collapse all (each click bumps expandEpoch); a card's own button still wins afterwards.
   useEffect(() => { setExpanded(expandAll); }, [expandAll, expandEpoch]);
+  useLayoutEffect(() => {
+    if (!collapseScroll.current) return;
+    collapseScroll.current = false;
+    const card = cardRef.current;
+    const scroller = card?.closest('.feed-scroll');
+    if (card && scroller && card.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+      card.scrollIntoView?.({ block: 'start' });
+    }
+  }, [expanded]);
   // Open the file the way double-clicking it would: Typora for Markdown, Word for DOCX, Preview for a PDF.
   const openInApp = async options => {
     if (opening) return;
@@ -122,7 +133,7 @@ const FeedCard = memo(function FeedCard({ item, onExpand, formatted, chat, pract
   const editButton = editable && <button disabled={opening} title={`Edit ${item.name} in CotEditor`} onClick={() => openInApp({ editor: true })}>Edit in CotEditor</button>;
   const openFailure = openError && <p className="feed-file-warning" role="alert">{openError}</p>;
   if (item.type === 'pdf') {
-    return <article className="feed-card" data-feed-path={item.path}>
+    return <article ref={cardRef} className="feed-card" data-feed-path={item.path}>
       <a className="feed-pdf-link" href={item.url} target="_blank" rel="noreferrer" aria-label={`Open PDF ${item.path} in a new tab or window`}>
         <span className="feed-file-icon feed-file-icon--pdf" aria-hidden="true">PDF</span>
         <span className="feed-pdf-path">{item.path}</span><span aria-hidden="true">↗</span>
@@ -141,7 +152,7 @@ const FeedCard = memo(function FeedCard({ item, onExpand, formatted, chat, pract
       copyTimer.current = setTimeout(() => setCopied(false), 1600);
     } catch { setCopied(false); }
   };
-  return <article className="feed-card" data-feed-path={item.path}>
+  return <article ref={cardRef} className="feed-card" data-feed-path={item.path}>
     <header className="feed-card-heading">
       <span className={`feed-file-icon feed-file-icon--${item.type}`} aria-hidden="true">{item.type === 'note' ? 'Aa' : item.type === 'image' ? '▧' : '▶'}</span>
       <div><FileName item={item} onRename={onRename} /><p title={item.path}>{item.path.includes('/') ? item.path.slice(0, item.path.lastIndexOf('/')) + ' · ' : ''}{LABELS[item.type]} <span aria-hidden="true">·</span> <time dateTime={date.toISOString()} title={date.toLocaleString()}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, {date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time></p></div>
@@ -149,8 +160,8 @@ const FeedCard = memo(function FeedCard({ item, onExpand, formatted, chat, pract
     {item.type === 'note'
       ? <><div className={`feed-note${longNote && !expanded ? ' feed-note--clipped' : ''}`} onMouseUp={event => chat.capture(event, item)} onKeyUp={event => chat.capture(event, item)}><Note item={item} formatted={formatted} /></div>
         <NoteWarnings item={item} />
-        <footer className="feed-card-footer"><div className="feed-tags">{tags.map(tag => <span key={tag}>{tag}</span>)}</div><div className="feed-card-actions">
-          {longNote && <button onClick={() => setExpanded(value => !value)}>{expanded ? 'Collapse' : 'Read more'}</button>}
+        <footer className={`feed-card-footer${longNote && expanded ? ' feed-card-footer--sticky' : ''}`}><div className="feed-tags">{tags.map(tag => <span key={tag}>{tag}</span>)}</div><div className="feed-card-actions">
+          {longNote && <button onClick={() => { if (expanded) collapseScroll.current = true; setExpanded(value => !value); }}>{expanded ? 'Collapse' : 'Read more'}</button>}
           {openButton}{editButton}<button onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
           <button disabled={chat.busy || chat.saving || !item.text?.trim()} onClick={() => chat.add(item)}>Add note</button>
           <button disabled={chat.busy || chat.saving || !item.text?.trim()} title="Open Context & chat with only this note checked" onClick={() => chat.focus(item)}>Ask about this</button>

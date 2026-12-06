@@ -234,6 +234,52 @@ test('one navbar State button toggles every card between Collapsed and Expanded 
   expect(clipped()).toBe(1);
 });
 
+test('expanded long note footers are sticky, collapsed and short note footers are static, and Collapse scrolls an off-screen card header into view', () => {
+  const long = { ...original, path: 'long.md', name: 'long.md', modified: 2000, text: 'Line\n'.repeat(40) };
+  const photo = { path: 'photo.png', name: 'photo.png', type: 'image', modified: 500, size: 10, url: 'blob:photo' };
+  state.snapshot.items = [long, original, photo];
+  render();
+  const footerFor = path => container.querySelector(`article[data-feed-path="${path}"] .feed-card-footer`);
+  const cardToggle = path => [...container.querySelectorAll(`article[data-feed-path="${path}"] .feed-card-actions button`)].find(button => /Read more|Collapse/.test(button.textContent));
+  expect(footerFor('long.md').classList.contains('feed-card-footer--sticky')).toBe(false);
+  expect(footerFor('note.txt').classList.contains('feed-card-footer--sticky')).toBe(false);
+  expect(footerFor('photo.png').classList.contains('feed-card-footer--sticky')).toBe(false);
+
+  act(() => Simulate.click(cardToggle('long.md')));
+  expect(footerFor('long.md').classList.contains('feed-card-footer--sticky')).toBe(true);
+  expect(footerFor('note.txt').classList.contains('feed-card-footer--sticky')).toBe(false);
+
+  const scroller = container.querySelector('.feed-scroll');
+  const longCard = container.querySelector('article[data-feed-path="long.md"]');
+  const scrollIntoView = jest.fn();
+  longCard.scrollIntoView = scrollIntoView;
+  scroller.getBoundingClientRect = () => ({ top: 100 });
+  longCard.getBoundingClientRect = () => ({ top: 100 });
+
+  // Card header is already visible: Collapse must not scroll.
+  act(() => Simulate.click(cardToggle('long.md')));
+  expect(footerFor('long.md').classList.contains('feed-card-footer--sticky')).toBe(false);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+
+  // Re-expand and position the card header above the .feed-scroll viewport: Collapse scrolls it into view.
+  act(() => Simulate.click(cardToggle('long.md')));
+  expect(footerFor('long.md').classList.contains('feed-card-footer--sticky')).toBe(true);
+  longCard.getBoundingClientRect = () => ({ top: -250 });
+  act(() => Simulate.click(cardToggle('long.md')));
+  expect(footerFor('long.md').classList.contains('feed-card-footer--sticky')).toBe(false);
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+
+  // Navbar State: Expanded makes long note sticky without affecting short notes or images; State: Collapsed does not scroll.
+  scrollIntoView.mockClear();
+  act(() => Simulate.click(container.querySelector('.feed-navbar .feed-expand-all')));
+  expect(footerFor('long.md').classList.contains('feed-card-footer--sticky')).toBe(true);
+  expect(footerFor('note.txt').classList.contains('feed-card-footer--sticky')).toBe(false);
+  expect(footerFor('photo.png').classList.contains('feed-card-footer--sticky')).toBe(false);
+  act(() => Simulate.click(container.querySelector('.feed-navbar .feed-expand-all')));
+  expect(footerFor('long.md').classList.contains('feed-card-footer--sticky')).toBe(false);
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});
+
 test('the navbar shows 15 files per chunk with Prev, Next, and a chunk picker', () => {
   state.snapshot.items = Array.from({ length: 32 }, (_, index) => ({ ...original, path: `n${index}.txt`, name: `n${index}.txt`, modified: 1000 - index }));
   render();

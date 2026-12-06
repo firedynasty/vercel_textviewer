@@ -97,7 +97,7 @@
 .feed-app .feed-folder-chip span { padding: 1px 5px; border-radius: 4px; background: var(--feed-bg); font-size: 10px; }
 .feed-app .feed-folder-chip:hover span { background: var(--feed-panel); }
 .feed-app .feed-folder-up { color: var(--feed-ink); }
-.feed-card { background: var(--feed-panel); border: 1px solid var(--feed-line); border-radius: 12px; margin-bottom: 20px; overflow: hidden; box-shadow: 0 2px 3px #172d1510; }
+.feed-card { background: var(--feed-panel); border: 1px solid var(--feed-line); border-radius: 12px; margin-bottom: 20px; overflow: clip; box-shadow: 0 2px 3px #172d1510; }
 .feed-card-heading { display: flex; align-items: center; gap: 12px; padding: 20px 23px; }
 .feed-card-heading > div { min-width: 0; }
 .feed-file-icon { width: 37px; height: 37px; flex-shrink: 0; display: grid; place-items: center; background: #eaf0e8; color: #507650; border-radius: 9px; font-family: Georgia, serif; font-size: 18px; }
@@ -135,6 +135,7 @@
 .feed-table { overflow-x: auto; }
 .feed-markdown th, .feed-markdown td { border-bottom: 1px solid var(--feed-line); padding: 6px 12px; text-align: left; }
 .feed-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 23px 17px; border-top: 1px solid var(--feed-line); }
+.feed-card-footer--sticky { position: sticky; bottom: 0; z-index: 1; background: var(--feed-panel); }
 .feed-tags { display: flex; gap: 6px; flex-wrap: wrap; }
 .feed-tags span { background: var(--feed-bg); color: var(--feed-accent); font-size: 10px; padding: 4px 6px; border-radius: 4px; }
 .feed-card-actions { display: flex; gap: 13px; flex-shrink: 0; }
@@ -168,7 +169,8 @@
 .feed-dialog img { max-width: 100%; display: block; margin: auto; }
 .feed-dialog-content > a { display: inline-block; margin-top: 20px; font-size: 12px; }
 @media (max-width: 850px) { .feed-sidebar { width: 220px; padding: 24px 15px 18px; } .feed-column { padding: 35px 22px; } .feed-topbar { padding: 0 25px; } }
-@media (max-width: 600px) { .feed-app { flex-direction: column; } .feed-file-list { display: none; } .feed-sidebar { width: 100%; padding: 15px; border-right: 0; border-bottom: 1px solid var(--feed-line); display: grid; grid-template-columns: 1fr auto; gap: 10px; } .feed-brand { margin: 0; font-size: 16px; } .feed-brand small, .feed-source-label, .feed-folder { display: none; } .feed-open-folder { margin: 0; gap: 8px; font-size: 11px !important; } .feed-sidebar nav { grid-column: 1 / -1; flex-direction: row; margin: 0; gap: 3px; } .feed-sidebar nav button { flex: 1; padding: 9px 6px; font-size: 11px; gap: 5px; } .feed-recursive { font-size: 11px; } .feed-sidebar-bottom { margin: 0; padding: 0; flex-direction: row; gap: 12px; flex-wrap: wrap; justify-content: flex-end; } .feed-sidebar-bottom button { font-size: 10px; } .feed-main { min-height: 0; } .feed-topbar { height: 42px; padding: 0 17px; font-size: 10px; } .feed-column { padding: 27px 13px; } .feed-page-heading h1 { font-size: 30px; } .feed-card-heading { padding: 17px; } .feed-note { padding: 0 17px 10px; } .feed-card-footer { padding: 13px 17px; flex-wrap: wrap; } .feed-search input { font-size: 12px; } .feed-app:not(.feed-collapsed) .feed-sidebar { padding-top: 56px; } .feed-tree { margin: -4px 0 18px; } .feed-app .feed-folder-chip { padding: 6px 9px; font-size: 10px; } }
+@media (max-width: 600px) { .feed-app { flex-direction: column; } .feed-file-list { display: none; } .feed-sidebar { width: 100%; padding: 15px; border-right: 0; border-bottom: 1px solid var(--feed-line); display: grid; grid-template-columns: 1fr auto; gap: 10px; } .feed-brand { margin: 0; font-size: 16px; } .feed-brand small, .feed-source-label, .feed-folder { display: none; } .feed-open-folder { margin: 0; gap: 8px; font-size: 11px !important; } .feed-sidebar nav { grid-column: 1 / -1; flex-direction: row; margin: 0; gap: 3px; } .feed-sidebar nav button { flex: 1; padding: 9px 6px; font-size: 11px; gap: 5px; } .feed-recursive { font-size: 11px; } .feed-sidebar-bottom { margin: 0; padding: 0; flex-direction: row; gap: 12px; flex-wrap: wrap; justify-content: flex-end; } .feed-sidebar-bottom button { font-size: 10px; } .feed-main { min-height: 0; } .feed-topbar { height: 42px; padding: 0 17px; font-size: 10px; } .feed-column { padding: 27px 13px; } .feed-page-heading h1 { font-size: 30px; } .feed-card-heading { padding: 17px; } .feed-note { padding: 0 17px 10px; } .feed-card-footer { padding: 13px 17px; flex-wrap: wrap; } .feed-card-actions { flex-wrap: wrap; flex-shrink: 1; gap: 8px 12px; } .feed-card-footer--sticky { max-height: 33dvh; overflow-y: auto; } .feed-search input { font-size: 12px; } .feed-app:not(.feed-collapsed) .feed-sidebar { padding-top: 56px; } .feed-tree { margin: -4px 0 18px; } .feed-app .feed-folder-chip { padding: 6px 9px; font-size: 10px; } }
+@media (max-width: 600px) and (max-height: 480px) { .feed-card-footer--sticky { position: static; max-height: none; overflow-y: visible; } }
 /* Desktop: compact the controls so the file list gets most of the sidebar; short windows scroll it. */
 @media (min-width: 601px) {
   .feed-sidebar { overflow-y: auto; }

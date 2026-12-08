@@ -189,19 +189,161 @@ const FeedCard = memo(function FeedCard({ item, onExpand, formatted, chat, pract
   </article>;
 });
 
-// The dialog is the image lightbox; notes open in their own app instead.
-function PreviewDialog({ item, onClose }) {
+const SLIDESHOW_INTERVALS = [3, 5, 10];
+
+function readSlideshowSeconds() {
+  const saved = Number(localStorage.getItem('feed-slideshow-seconds'));
+  return SLIDESHOW_INTERVALS.includes(saved) ? saved : 5;
+}
+
+// The dialog is the image lightbox and slideshow; notes open in their own app instead.
+function PreviewDialog({ images, initialPath, initialPlaying, onClose }) {
   const dialog = useRef(null);
+  const touchStart = useRef(null);
+  const [playing, setPlaying] = useState(initialPlaying);
+  const [seconds, setSeconds] = useState(readSlideshowSeconds);
+  const [hidden, setHidden] = useState(() => document.hidden);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [stepEpoch, setStepEpoch] = useState(0);
+  const [cursor, setCursor] = useState(() => {
+    const index = Math.max(0, images.findIndex(image => image.path === initialPath));
+    return { index, path: images[index]?.path ?? initialPath };
+  });
+
+  // Follow the current image by path across list refreshes; fall back to a clamped index if removed.
+  const found = images.findIndex(image => image.path === cursor.path);
+  const activeIndex = found >= 0 ? found : Math.min(cursor.index, Math.max(0, images.length - 1));
+  const item = images[activeIndex];
+
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+
   useEffect(() => {
     const previous = document.activeElement;
     const element = dialog.current;
-    element.showModal();
-    return () => { element.close(); previous?.focus(); };
+    element?.showModal();
+    return () => {
+      if (document.fullscreenElement === element) Promise.resolve(document.exitFullscreen?.()).catch(() => {});
+      element?.close();
+      previous?.focus();
+    };
   }, []);
-  return <dialog ref={dialog} className="feed-dialog" onCancel={onClose} onClick={event => { if (event.target === dialog.current) onClose(); }} aria-label={item.name}>
-    <div className="feed-dialog-content"><header><h2>{item.name}</h2><button onClick={onClose} autoFocus aria-label="Close preview">×</button></header>
-      <img src={item.url} alt={item.name} />
-      {item.url && <a href={item.url} target="_blank" rel="noreferrer">Open original file ↗</a>}
+
+  useEffect(() => {
+    if (!images.length) {
+      closeRef.current(null);
+      return;
+    }
+    if (item && (cursor.index !== activeIndex || cursor.path !== item.path)) {
+      setCursor({ index: activeIndex, path: item.path });
+    }
+  }, [images.length, activeIndex, item, cursor.index, cursor.path]);
+
+  useEffect(() => {
+    localStorage.setItem('feed-slideshow-seconds', String(seconds));
+  }, [seconds]);
+
+  useEffect(() => {
+    const onVisibility = () => setHidden(document.hidden);
+    const onFullscreen = () => setFullscreen(document.fullscreenElement === dialog.current);
+    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('fullscreenchange', onFullscreen);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('fullscreenchange', onFullscreen);
+    };
+  }, []);
+
+  const step = delta => {
+    if (!images.length) return;
+    const next = (activeIndex + delta + images.length) % images.length;
+    setCursor({ index: next, path: images[next].path });
+    setStepEpoch(epoch => epoch + 1);
+  };
+  const stepRef = useRef(step);
+  stepRef.current = step;
+
+  const toggleFullscreen = () => {
+    const element = dialog.current;
+    if (!element) return;
+    const result = document.fullscreenElement === element ? document.exitFullscreen?.() : element.requestFullscreen?.();
+    Promise.resolve(result).catch(() => {});
+  };
+  const fullscreenRef = useRef(toggleFullscreen);
+  fullscreenRef.current = toggleFullscreen;
+
+  useEffect(() => {
+    if (!playing || hidden || images.length < 2) return undefined;
+    const timer = setTimeout(() => stepRef.current(1), seconds * 1000);
+    return () => clearTimeout(timer);
+  }, [playing, hidden, seconds, activeIndex, stepEpoch, images.length]);
+
+  useEffect(() => {
+    if (images.length < 2) return;
+    const next = images[(activeIndex + 1) % images.length];
+    if (next?.url) new Image().src = next.url;
+  }, [images, activeIndex]);
+
+  useEffect(() => {
+    const onKeyDown = event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+      const target = event.target;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName) || target?.isContentEditable) return;
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        stepRef.current(-1);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        stepRef.current(1);
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        setPlaying(value => !value);
+      } else if (event.key === 'f' || event.key === 'F') {
+        event.preventDefault();
+        fullscreenRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  if (!item) return null;
+
+  const close = () => onClose(item);
+  const cycleSeconds = () => setSeconds(value => SLIDESHOW_INTERVALS[(SLIDESHOW_INTERVALS.indexOf(value) + 1) % SLIDESHOW_INTERVALS.length]);
+  const onTouchStart = event => {
+    // Ignore multi-touch gestures so pinch-zoom does not advance the slide.
+    touchStart.current = event.touches?.length === 1
+      ? { x: event.touches[0].clientX, y: event.touches[0].clientY }
+      : null;
+  };
+  const onTouchEnd = event => {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start || !event.changedTouches?.length) return;
+    const dx = event.changedTouches[0].clientX - start.x;
+    const dy = event.changedTouches[0].clientY - start.y;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+  };
+
+  return <dialog ref={dialog} className="feed-dialog" onCancel={close} onClick={event => { if (event.target === dialog.current) close(); }} aria-label={item.name}>
+    <div className="feed-dialog-content">
+      <header>
+        <h2>{item.name}</h2>
+        <span className="feed-dialog-counter">{activeIndex + 1} / {images.length}</span>
+        <button onClick={close} autoFocus aria-label="Close preview">×</button>
+      </header>
+      <div className="feed-dialog-stage" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+        <img src={item.url} alt={item.name} />
+      </div>
+      <div className="feed-dialog-controls">
+        <button type="button" onClick={() => step(-1)} aria-label="Previous image" title="Previous (←)">‹ Prev</button>
+        <button type="button" className={playing ? 'is-active' : ''} onClick={() => setPlaying(value => !value)} aria-label={playing ? 'Pause slideshow' : 'Play slideshow'} title="Play / Pause (Space)">{playing ? 'Pause' : 'Play'}</button>
+        <button type="button" onClick={() => step(1)} aria-label="Next image" title="Next (→)">Next ›</button>
+        <button type="button" onClick={cycleSeconds} aria-label={`Slideshow interval ${seconds} seconds`} title="Slideshow interval (3s / 5s / 10s)">{seconds}s</button>
+        <button type="button" className={fullscreen ? 'is-active' : ''} onClick={toggleFullscreen} aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'} title="Fullscreen (F)">{fullscreen ? 'Exit full' : 'Fullscreen'}</button>
+        {item.url && <a href={item.url} target="_blank" rel="noreferrer">Open original file ↗</a>}
+      </div>
     </div>
   </dialog>;
 }
@@ -360,6 +502,8 @@ export default function FeedViewer({ onOpenReader }) {
   playlist.current = { filtered, jumpToFile, audioContinue, playbackRate };
   const lastAudioPath = useRef(null);
   const hasAudio = useMemo(() => filtered.some(item => item.type === 'audio'), [filtered]);
+  const images = useMemo(() => filtered.filter(item => item.type === 'image'), [filtered]);
+  const hasImages = images.length > 0;
   // 'play' and 'ended' do not bubble, so the playlist listens for them at the window in capture phase.
   useEffect(() => {
     const onPlay = event => {
@@ -464,7 +608,11 @@ export default function FeedViewer({ onOpenReader }) {
     result[item.type] = (result[item.type] || 0) + 1;
     return result;
   }, {}), [scoped]);
-  const openPreview = React.useCallback(item => setSelected(item), []);
+  const openPreview = React.useCallback(item => setSelected({ path: item.path, playing: false }), []);
+  const closePreview = item => {
+    setSelected(null);
+    if (item) jumpToFile(item);
+  };
   const renameHandler = useRef(feed.renameItem);
   renameHandler.current = feed.renameItem;
   const rename = React.useCallback((item, name) => renameHandler.current(item, name), []);
@@ -556,7 +704,7 @@ export default function FeedViewer({ onOpenReader }) {
       </nav>}
       <div className="feed-scroll" ref={scrolling} tabIndex={-1} onContextMenu={readSelection}>
         <div className="feed-column">
-          <div className="feed-page-heading"><div><p>YOUR PERSONAL STREAM</p><h1>{FILTERS.find(([type]) => type === filter)[1]}</h1><div className="feed-subtitle">A little space for everything you save.</div></div><div className="feed-heading-actions"><button className={`feed-sort${sort !== 'recent' ? ' is-active' : ''}`} onClick={() => setSort(value => SORTS[value].next)} aria-pressed={sort !== 'recent'} title="Cycle: newest save, creation date (oldest first), filename A–Z, or folder by folder (folders A–Z, files A–Z inside)">Sort: {SORTS[sort].label}</button>{hasAudio && <button className={`feed-audio-continue${audioContinue ? ' is-active' : ''}`} onClick={() => setAudioContinue(value => !value)} aria-pressed={audioContinue} title={audioContinue ? 'When a track ends, play the next audio file in this list. Press - or + to change speed.' : 'Stop after the current track. Press - or + to change speed.'}>Continue · {playbackRate.toFixed(1)}x</button>}<button className={`txt-md-toggle-btn feed-format-toggle${formattedNotes ? ' active' : ''}`} onClick={() => setFormattedNotes(value => !value)} aria-pressed={formattedNotes} title="Toggle formatted view (bullets * lines, auto-link, paragraphs)">TXT&gt;MD</button>{feed.hasFolder && !feed.stopped && <button className="feed-refresh" onClick={feed.refresh} aria-label="Refresh folder" title="Refresh folder">↻</button>}</div></div>
+          <div className="feed-page-heading"><div><p>YOUR PERSONAL STREAM</p><h1>{FILTERS.find(([type]) => type === filter)[1]}</h1><div className="feed-subtitle">A little space for everything you save.</div></div><div className="feed-heading-actions"><button className={`feed-sort${sort !== 'recent' ? ' is-active' : ''}`} onClick={() => setSort(value => SORTS[value].next)} aria-pressed={sort !== 'recent'} title="Cycle: newest save, creation date (oldest first), filename A–Z, or folder by folder (folders A–Z, files A–Z inside)">Sort: {SORTS[sort].label}</button>{hasAudio && <button className={`feed-audio-continue${audioContinue ? ' is-active' : ''}`} onClick={() => setAudioContinue(value => !value)} aria-pressed={audioContinue} title={audioContinue ? 'When a track ends, play the next audio file in this list. Press - or + to change speed.' : 'Stop after the current track. Press - or + to change speed.'}>Continue · {playbackRate.toFixed(1)}x</button>}{hasImages && <button className="feed-slideshow-start" onClick={() => setSelected({ path: images[0].path, playing: true })} title="Play a slideshow of the images in this list">Slideshow</button>}<button className={`txt-md-toggle-btn feed-format-toggle${formattedNotes ? ' active' : ''}`} onClick={() => setFormattedNotes(value => !value)} aria-pressed={formattedNotes} title="Toggle formatted view (bullets * lines, auto-link, paragraphs)">TXT&gt;MD</button>{feed.hasFolder && !feed.stopped && <button className="feed-refresh" onClick={feed.refresh} aria-label="Refresh folder" title="Refresh folder">↻</button>}</div></div>
           <label className="feed-search"><span aria-hidden="true">⌕</span><input ref={search} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search filenames, notes, or #tags" aria-label="Search feed" /><kbd>/</kbd></label>
           {feed.hasFolder && (scope || folders.length > 0) && <div className="feed-tree">
             <nav className="feed-crumbs" aria-label="Folder path">
@@ -588,6 +736,6 @@ export default function FeedViewer({ onOpenReader }) {
     {readAloud.speaking && <button className="feed-reading" onClick={readAloud.stop} title="Stop reading (right-click or Esc)">🔊 Reading aloud · Stop</button>}
     <FeedChat chat={chat} folder={feed.snapshot?.folder} stopped={feed.stopped} onPractice={practice.launch} notes={collectable} />
     <FeedPractice practice={practice} chat={chat} folder={feed.snapshot?.folder} stopped={feed.stopped} />
-    {selected && <PreviewDialog item={selected} onClose={() => setSelected(null)} />}
+    {selected && <PreviewDialog images={images} initialPath={selected.path} initialPlaying={selected.playing} onClose={closePreview} />}
   </div>;
 }

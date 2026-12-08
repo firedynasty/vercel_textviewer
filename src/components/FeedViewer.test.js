@@ -349,3 +349,222 @@ test('right-clicking highlighted note text reads it aloud; while reading, right-
     Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: undefined });
   }
 });
+
+test('slideshow button appears only with images, opens at 1 / N, wraps on arrows, pauses on Space, cycles interval, and closes via cancel or button', () => {
+  jest.useFakeTimers();
+  try {
+    render();
+    expect(container.querySelector('.feed-slideshow-start')).toBe(null);
+
+    const img1 = { path: 'a.png', name: 'a.png', type: 'image', modified: 3000, size: 10, url: 'blob:a' };
+    const img2 = { path: 'b.png', name: 'b.png', type: 'image', modified: 2000, size: 10, url: 'blob:b' };
+    const img3 = { path: 'c.png', name: 'c.png', type: 'image', modified: 1000, size: 10, url: 'blob:c' };
+    state = { ...state, snapshot: { folder: '/notes', items: [original, img1, img2, img3] } };
+    render();
+
+    const start = container.querySelector('.feed-slideshow-start');
+    expect(start).not.toBe(null);
+    expect(start.textContent).toBe('Slideshow');
+
+    act(() => Simulate.click(start));
+    const dialog = () => container.querySelector('dialog');
+    const counter = () => container.querySelector('.feed-dialog-counter').textContent;
+    const shownImg = () => container.querySelector('dialog img').getAttribute('src');
+    const playBtn = () => container.querySelector('dialog [aria-label*="slideshow"]');
+    const intervalBtn = () => container.querySelector('dialog [aria-label^="Slideshow interval"]');
+
+    expect(dialog()).not.toBe(null);
+    expect(counter()).toBe('1 / 3');
+    expect(shownImg()).toBe('blob:a');
+    expect(playBtn().textContent).toBe('Pause');
+
+    const press = (key, options = {}, target = document.body) => act(() => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }));
+    });
+
+    // ArrowRight advances, ArrowLeft wraps from first to last.
+    press('ArrowRight');
+    expect(counter()).toBe('2 / 3');
+    expect(shownImg()).toBe('blob:b');
+    press('ArrowLeft');
+    expect(counter()).toBe('1 / 3');
+    press('ArrowLeft');
+    expect(counter()).toBe('3 / 3');
+    expect(shownImg()).toBe('blob:c');
+
+    // Keys ignored when modifier held or focus is in an input.
+    press('ArrowRight', { ctrlKey: true });
+    expect(counter()).toBe('3 / 3');
+    press('ArrowRight', {}, container.querySelector('input[type="search"]'));
+    expect(counter()).toBe('3 / 3');
+
+    // Timer advances automatically after default 5s, and a manual step restarts the timer.
+    act(() => { jest.advanceTimersByTime(3000); });
+    press('ArrowRight');
+    expect(counter()).toBe('1 / 3');
+    act(() => { jest.advanceTimersByTime(3000); });
+    expect(counter()).toBe('1 / 3');
+    act(() => { jest.advanceTimersByTime(2000); });
+    expect(counter()).toBe('2 / 3');
+    expect(shownImg()).toBe('blob:b');
+
+    press(' ');
+    expect(playBtn().textContent).toBe('Play');
+    act(() => { jest.advanceTimersByTime(10000); });
+    expect(counter()).toBe('2 / 3');
+    press(' ');
+    expect(playBtn().textContent).toBe('Pause');
+
+    // Interval cycles 5 -> 10 -> 3 -> 5 and persists to localStorage.
+    expect(intervalBtn().textContent).toBe('5s');
+    act(() => Simulate.click(intervalBtn()));
+    expect(intervalBtn().textContent).toBe('10s');
+    expect(localStorage.getItem('feed-slideshow-seconds')).toBe('10');
+    act(() => Simulate.click(intervalBtn()));
+    expect(intervalBtn().textContent).toBe('3s');
+    expect(localStorage.getItem('feed-slideshow-seconds')).toBe('3');
+    act(() => Simulate.click(intervalBtn()));
+    expect(intervalBtn().textContent).toBe('5s');
+    expect(localStorage.getItem('feed-slideshow-seconds')).toBe('5');
+
+    // Cancel event (Esc) removes the dialog.
+    act(() => { dialog().dispatchEvent(new Event('cancel')); });
+    expect(dialog()).toBe(null);
+
+    // Clicking an image in the feed opens it paused at its own index (not 0), and × closes it.
+    const enlargeButtons = [...container.querySelectorAll('.feed-card-actions button')].filter(b => b.textContent === 'Enlarge here');
+    act(() => Simulate.click(enlargeButtons[1]));
+    expect(counter()).toBe('2 / 3');
+    expect(shownImg()).toBe('blob:b');
+    expect(playBtn().textContent).toBe('Play');
+    act(() => { jest.advanceTimersByTime(10000); });
+    expect(counter()).toBe('2 / 3');
+
+    act(() => Simulate.click(container.querySelector('dialog [aria-label="Close preview"]')));
+    expect(dialog()).toBe(null);
+
+    // Slideshow follows filtered sort order (e.g. Created = oldest first).
+    act(() => Simulate.click(container.querySelector('.feed-sort')));
+    act(() => Simulate.click(container.querySelector('.feed-slideshow-start')));
+    expect(shownImg()).toBe('blob:c');
+    expect(counter()).toBe('1 / 3');
+    act(() => Simulate.click(container.querySelector('dialog [aria-label="Close preview"]')));
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('slideshow runs across all chunks, pauses when tab is hidden, preloads next, keeps audio speed keys active, supports touch swipe and fullscreen', () => {
+  jest.useFakeTimers();
+  const preloaded = [];
+  const RealImage = window.Image;
+  window.Image = function () {
+    return { set src(value) { preloaded.push(value); } };
+  };
+  const images = Array.from({ length: 18 }, (_, index) => ({
+    path: `img${index}.png`,
+    name: `img${index}.png`,
+    type: 'image',
+    modified: 10000 - index,
+    size: 10,
+    url: `blob:${index}`,
+  }));
+  const song = { path: 'song.mp3', name: 'song.mp3', type: 'audio', modified: 20000, size: 10, url: 'blob:song' };
+  state.snapshot.items = [song, ...images];
+  try {
+    render();
+    // Only 15 cards are mounted in chunk 0, yet slideshow covers all 18 images.
+    expect(container.querySelectorAll('.feed-card')).toHaveLength(15);
+    const audio = container.querySelector('audio');
+    Object.defineProperty(audio, 'paused', { configurable: true, value: false });
+    Object.defineProperty(audio, 'ended', { configurable: true, value: false });
+
+    act(() => Simulate.click(container.querySelector('.feed-slideshow-start')));
+    expect(container.querySelector('.feed-dialog-counter').textContent).toBe('1 / 18');
+    expect(preloaded).toContain('blob:1');
+
+    // Audio playback rate shortcut '+' still works while slideshow is open.
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true })); });
+    expect(audio.playbackRate).toBe(1.1);
+
+    // Navigate to image 17 (last) via ArrowLeft, then close: feed jumps to chunk 1 containing img17.png.
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); });
+    expect(container.querySelector('.feed-dialog-counter').textContent).toBe('18 / 18');
+    act(() => Simulate.click(container.querySelector('dialog [aria-label="Close preview"]')));
+    expect(container.querySelector('article[data-feed-path="img17.png"]')).not.toBe(null);
+
+    // Reopen slideshow and test document.hidden pausing the timer.
+    act(() => Simulate.click(container.querySelector('.feed-slideshow-start')));
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    act(() => { jest.advanceTimersByTime(10000); });
+    expect(container.querySelector('.feed-dialog-counter').textContent).toBe('1 / 18');
+
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    act(() => { jest.advanceTimersByTime(5000); });
+    expect(container.querySelector('.feed-dialog-counter').textContent).toBe('2 / 18');
+
+    // Touch swipe left (> 50px) advances to next; swipe right goes previous.
+    const stage = container.querySelector('.feed-dialog-stage');
+    act(() => Simulate.touchStart(stage, { touches: [{ clientX: 200, clientY: 100 }] }));
+    act(() => Simulate.touchEnd(stage, { changedTouches: [{ clientX: 120, clientY: 105 }] }));
+    expect(container.querySelector('.feed-dialog-counter').textContent).toBe('3 / 18');
+    act(() => Simulate.touchStart(stage, { touches: [{ clientX: 100, clientY: 100 }] }));
+    act(() => Simulate.touchEnd(stage, { changedTouches: [{ clientX: 180, clientY: 100 }] }));
+    expect(container.querySelector('.feed-dialog-counter').textContent).toBe('2 / 18');
+
+    // Fullscreen toggle calls requestFullscreen / exitFullscreen safely when present.
+    const dialogEl = container.querySelector('dialog');
+    dialogEl.requestFullscreen = jest.fn().mockResolvedValue();
+    document.exitFullscreen = jest.fn().mockResolvedValue();
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', bubbles: true })); });
+    expect(dialogEl.requestFullscreen).toHaveBeenCalledTimes(1);
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: dialogEl });
+    act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', bubbles: true })); });
+    expect(document.exitFullscreen).toHaveBeenCalledTimes(1);
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+    act(() => { document.dispatchEvent(new Event('fullscreenchange')); });
+  } finally {
+    window.Image = RealImage;
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null });
+    delete document.exitFullscreen;
+    jest.useRealTimers();
+  }
+});
+
+test('slideshow keeps current image by path on list refresh, clamps if removed, and closes when empty', () => {
+  const imgA = { path: 'a.png', name: 'a.png', type: 'image', modified: 3000, size: 10, url: 'blob:a' };
+  const imgB = { path: 'b.png', name: 'b.png', type: 'image', modified: 2000, size: 10, url: 'blob:b' };
+  const imgC = { path: 'c.png', name: 'c.png', type: 'image', modified: 1000, size: 10, url: 'blob:c' };
+  const imgX = { path: 'x.png', name: 'x.png', type: 'image', modified: 4000, size: 10, url: 'blob:x' };
+  state.snapshot.items = [imgA, imgB, imgC];
+  render();
+
+  const enlargeButtons = [...container.querySelectorAll('.feed-card-actions button')].filter(b => b.textContent === 'Enlarge here');
+  act(() => Simulate.click(enlargeButtons[2]));
+  expect(container.querySelector('.feed-dialog-counter').textContent).toBe('3 / 3');
+  expect(container.querySelector('dialog img').getAttribute('src')).toBe('blob:c');
+
+  // Prepend imgX and apply updates: imgC moves from index 2 to index 3, so dialog stays on imgC.
+  state = { ...state, snapshot: { folder: '/notes', items: [imgX, imgA, imgB, imgC] } };
+  render();
+  act(() => Simulate.click(container.querySelector('.feed-update')));
+  expect(container.querySelector('.feed-dialog-counter').textContent).toBe('4 / 4');
+  expect(container.querySelector('dialog img').getAttribute('src')).toBe('blob:c');
+
+  // Remove imgC: index 3 clamps to 2 (last remaining image, imgB).
+  state = { ...state, snapshot: { folder: '/notes', items: [imgX, imgA, imgB] } };
+  render();
+  act(() => Simulate.click(container.querySelector('.feed-update')));
+  expect(container.querySelector('.feed-dialog-counter').textContent).toBe('3 / 3');
+  expect(container.querySelector('dialog img').getAttribute('src')).toBe('blob:b');
+
+  // Remove all images: dialog closes automatically.
+  state = { ...state, snapshot: { folder: '/notes', items: [original] } };
+  render();
+  act(() => Simulate.click(container.querySelector('.feed-update')));
+  expect(container.querySelector('dialog')).toBe(null);
+});

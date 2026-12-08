@@ -161,6 +161,31 @@ test('folder sort walks the tree: folders A-Z, files A-Z inside, a folder\'s own
     'Church/x.md', 'devotional_daily/a.md', 'devotional_daily/b.md']);
 });
 
+test('audio extensions map to audio while webm stays video', () => {
+  for (const name of ['song.mp3', 'TAKE.M4A', 'loop.wav', 'tone.aac', 'album.flac', 'ring.ogg', 'clip.opus']) {
+    expect(feedType(name)).toBe('audio');
+  }
+  expect(feedType('clip.webm')).toBe('video');
+  expect(feedType('movie.mp4')).toBe('video');
+});
+
+test('created sort puts the oldest creation first, falls back to modified, and breaks ties by name', () => {
+  const items = [
+    { name: 'c.md', path: 'c.md', modified: 300, created: 100 },
+    { name: 'a.md', path: 'a.md', modified: 100, created: 100 },
+    { name: '10.md', path: '10.md', modified: 400 },
+    { name: '2.md', path: '2.md', modified: 200 },
+  ];
+  expect(sortItems(items, 'created').map(item => item.name)).toEqual(['a.md', 'c.md', '2.md', '10.md']);
+  // Names read equal ignoring case ('A.md' = 'a.md'), so their paths break the tie; 'b.md' still sorts after both.
+  const tied = [
+    { name: 'b.md', path: 'one/b.md', modified: 1, created: 5 },
+    { name: 'a.md', path: 'two/a.md', modified: 1, created: 5 },
+    { name: 'A.md', path: 'three/A.md', modified: 1, created: 5 },
+  ];
+  expect(sortItems(tied, 'created').map(item => item.path)).toEqual(['three/A.md', 'two/a.md', 'one/b.md']);
+});
+
 test('renaming keeps the extension and rejects folders, dots, control characters, and empty names', () => {
   expect(renameTarget('first.md', '  Bits and bytes  ')).toBe('Bits and bytes.md');
   expect(renameTarget('photo.PNG', 'court')).toBe('court.PNG');

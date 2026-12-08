@@ -181,7 +181,7 @@ test('the filename in the header renames the file, reporting what the folder ref
   expect(title().textContent).toBe('note.txt');
 });
 
-test('the sort button switches between newest saves and filename order, and is remembered', () => {
+test('the sort button cycles newest, created, name, and folder order, and is remembered', () => {
   state.snapshot.items = [{ ...original, path: 'other.md', name: 'other.md', modified: 2000 }, original];
   render();
   const names = () => [...container.querySelectorAll('.feed-file-name button')].map(button => button.textContent);
@@ -189,18 +189,22 @@ test('the sort button switches between newest saves and filename order, and is r
   expect(names()).toEqual(['other.md', 'note.txt']);
   expect(sort().getAttribute('aria-pressed')).toBe('false');
   act(() => Simulate.click(sort()));
+  // Without creation dates the created sort falls back to modified, oldest first.
   expect(names()).toEqual(['note.txt', 'other.md']);
-  expect(sort().textContent).toContain('Name');
-  expect(localStorage.getItem('feed-sort')).toBe('name');
+  expect(sort().textContent).toContain('Created');
+  expect(localStorage.getItem('feed-sort')).toBe('created');
   act(() => root.unmount());
   root = createRoot(container);
   render();
   expect(names()).toEqual(['note.txt', 'other.md']);
   act(() => Simulate.click(container.querySelector('.feed-sort')));
+  expect(sort().textContent).toBe('Sort: Name A–Z');
+  act(() => Simulate.click(container.querySelector('.feed-sort')));
   expect(sort().textContent).toBe('Sort: Folder');
   expect(container.querySelector('.feed-navbar select option').textContent).toBe('1–2 · (top level)');
   act(() => Simulate.click(container.querySelector('.feed-sort')));
   expect(names()).toEqual(['other.md', 'note.txt']);
+  expect(localStorage.getItem('feed-sort')).toBe('recent');
 });
 
 test('one navbar State button toggles every card between Collapsed and Expanded across every card and is remembered', () => {

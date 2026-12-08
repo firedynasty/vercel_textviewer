@@ -14,8 +14,8 @@ import FeedFileList, { CHAT_PAGES } from './FeedFileList';
 import { WORKSHEET_MARKER } from '../utils/worksheetUtils';
 import './FeedViewer.css';
 
-const FILTERS = [['all', 'Everything'], ['note', 'Notes'], ['pdf', 'PDFs'], ['image', 'Images'], ['video', 'Videos']];
-const LABELS = { note: 'Note', image: 'Image', video: 'Video' };
+const FILTERS = [['all', 'Everything'], ['note', 'Notes'], ['pdf', 'PDFs'], ['image', 'Images'], ['video', 'Videos'], ['audio', 'Audio']];
+const LABELS = { note: 'Note', image: 'Image', video: 'Video', audio: 'Audio' };
 
 // The drill-down scope travels in the URL, so a folder stays bookmarkable and survives a reload.
 function readScope() {
@@ -38,10 +38,14 @@ function NoteWarnings({ item }) {
 function Media({ item, onExpand }) {
   const container = useRef(null);
   const video = useRef(null);
-  const [nearby, setNearby] = useState(false);
+  // Audio is a playlist: its player exists as soon as the card does (so "continue to next" can
+  // always find it), and it keeps playing when scrolled off screen or when the tab is hidden.
+  const audio = item.type === 'audio';
+  const [nearby, setNearby] = useState(audio);
   const [failed, setFailed] = useState(false);
   useEffect(() => { setFailed(false); }, [item.url]);
   useEffect(() => {
+    if (audio) return undefined;
     if (!window.IntersectionObserver) { setNearby(true); return; }
     const load = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) setNearby(true);
@@ -52,17 +56,26 @@ function Media({ item, onExpand }) {
     load.observe(container.current);
     pause.observe(container.current);
     return () => { load.disconnect(); pause.disconnect(); };
-  }, []);
+  }, [audio]);
   useEffect(() => {
+    if (audio) return undefined;
     const pauseHidden = () => { if (document.hidden) video.current?.pause(); };
     document.addEventListener('visibilitychange', pauseHidden);
     return () => document.removeEventListener('visibilitychange', pauseHidden);
-  }, []);
+  }, [audio]);
+  // One thing plays at a time: starting any audio or video pauses every other player in the feed.
+  const pauseOthers = () => {
+    const scope = container.current?.closest('.feed-app') || document;
+    scope.querySelectorAll('video, audio').forEach(other => { if (other !== video.current) other.pause(); });
+  };
+  const player = item.type === 'audio'
+    ? <audio ref={video} src={item.url} controls preload="metadata" aria-label={item.name} onPlay={pauseOthers} onError={() => setFailed(true)} />
+    : <video ref={video} src={item.url} controls playsInline preload="metadata" aria-label={item.name} onPlay={pauseOthers} onError={() => setFailed(true)} />;
   return <div className="feed-media" ref={container}>
     {failed ? <div className="feed-media-error">Chrome could not display this {item.type}. <a href={item.url} target="_blank" rel="noreferrer">Open original file</a></div>
       : nearby && (item.type === 'image'
         ? <button className="feed-image-button" onClick={() => onExpand(item)} aria-label={`Enlarge ${item.name}`}><img src={item.url} alt={item.name} loading="lazy" onError={() => setFailed(true)} /></button>
-        : <video ref={video} src={item.url} controls playsInline preload="metadata" aria-label={item.name} onError={() => setFailed(true)} />)}
+        : player)}
   </div>;
 }
 
@@ -154,7 +167,7 @@ const FeedCard = memo(function FeedCard({ item, onExpand, formatted, chat, pract
   };
   return <article ref={cardRef} className="feed-card" data-feed-path={item.path}>
     <header className="feed-card-heading">
-      <span className={`feed-file-icon feed-file-icon--${item.type}`} aria-hidden="true">{item.type === 'note' ? 'Aa' : item.type === 'image' ? '▧' : '▶'}</span>
+      <span className={`feed-file-icon feed-file-icon--${item.type}`} aria-hidden="true">{item.type === 'note' ? 'Aa' : item.type === 'image' ? '▧' : item.type === 'audio' ? '♪' : '▶'}</span>
       <div><FileName item={item} onRename={onRename} /><p title={item.path}>{item.path.includes('/') ? item.path.slice(0, item.path.lastIndexOf('/')) + ' · ' : ''}{LABELS[item.type]} <span aria-hidden="true">·</span> <time dateTime={date.toISOString()} title={date.toLocaleString()}>{date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, {date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</time></p></div>
     </header>
     {item.type === 'note'
@@ -194,7 +207,7 @@ function PreviewDialog({ item, onClose }) {
 }
 
 const CHUNK = 15;
-const SORTS = { recent: { label: 'Newest', next: 'name' }, name: { label: 'Name A\u2013Z', next: 'folder' }, folder: { label: 'Folder', next: 'recent' } };
+const SORTS = { recent: { label: 'Newest', next: 'created' }, created: { label: 'Created', next: 'name' }, name: { label: 'Name A\u2013Z', next: 'folder' }, folder: { label: 'Folder', next: 'recent' } };
 
 export default function FeedViewer({ onOpenReader }) {
   const [recursive, setRecursive] = useState(true);
@@ -216,6 +229,9 @@ export default function FeedViewer({ onOpenReader }) {
   const [limit, setLimit] = useState(40);
   const [dark, setDark] = useState(() => localStorage.getItem('feed-dark') === 'true');
   const [sort, setSort] = useState(() => SORTS[localStorage.getItem('feed-sort')] ? localStorage.getItem('feed-sort') : 'recent');
+  const [audioContinue, setAudioContinue] = useState(() => localStorage.getItem('feed-audio-continue') !== 'false');
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [pendingPlay, setPendingPlay] = useState(null);
   const [expandAll, setExpandAll] = useState(() => localStorage.getItem('feed-expand') === 'true');
   const [expandEpoch, setExpandEpoch] = useState(0);
   const expandEvery = value => { setExpandAll(value); setExpandEpoch(epoch => epoch + 1); };
@@ -275,6 +291,7 @@ export default function FeedViewer({ onOpenReader }) {
 
   useEffect(() => { localStorage.setItem('feed-dark', String(dark)); }, [dark]);
   useEffect(() => { localStorage.setItem('feed-sort', sort); }, [sort]);
+  useEffect(() => { localStorage.setItem('feed-audio-continue', String(audioContinue)); }, [audioContinue]);
   useEffect(() => { localStorage.setItem('feed-expand', String(expandAll)); }, [expandAll]);
   useEffect(() => { localStorage.setItem('feed-collapsed', String(collapsed)); }, [collapsed]);
   useEffect(() => { localStorage.setItem('feed-chunked', String(chunked)); }, [chunked]);
@@ -285,7 +302,7 @@ export default function FeedViewer({ onOpenReader }) {
     if (items === null) { setItems(next); return; }
     const changes = changedPaths(items, next);
     if (!changes.size) { setPending(null); return; }
-    const playing = [...(scrolling.current?.querySelectorAll('video') || [])].some(video => !video.paused);
+    const playing = [...(scrolling.current?.querySelectorAll('video, audio') || [])].some(media => !media.paused);
     if ((scrolling.current?.scrollTop || 0) < 60 && !selected && !playing) {
       setItems(next);
       setPending(null);
@@ -309,7 +326,7 @@ export default function FeedViewer({ onOpenReader }) {
   // Bulk add covers the notes matching the current filter and search, minus saved chats and worksheets.
   const collectable = useMemo(() => filtered.filter(item => item.type === 'note' && item.text?.trim()
     && !item.chat && !item.worksheet && !item.text.startsWith(CHAT_MARKER) && !item.text.startsWith(WORKSHEET_MARKER)), [filtered]);
-  useEffect(() => { setLimit(40); setChunk(0); setScrollTarget(null); scrolling.current?.scrollTo(0, 0); }, [query, filter, sort, scope]);
+  useEffect(() => { setLimit(40); setChunk(0); setScrollTarget(null); setPendingPlay(null); scrolling.current?.scrollTo(0, 0); }, [query, filter, sort, scope]);
   const chunkCount = Math.max(1, Math.ceil(filtered.length / CHUNK));
   const currentChunk = Math.min(chunk, chunkCount - 1);
   const shown = useMemo(() => chunked ? filtered.slice(currentChunk * CHUNK, (currentChunk + 1) * CHUNK) : filtered.slice(0, limit),
@@ -338,6 +355,63 @@ export default function FeedViewer({ onOpenReader }) {
     card.scrollIntoView?.({ block: 'center' });
     setScrollTarget(null);
   }, [scrollTarget, shown]);
+  // Playlist state read by window-level media listeners, kept fresh on every render.
+  const playlist = useRef(null);
+  playlist.current = { filtered, jumpToFile, audioContinue, playbackRate };
+  const lastAudioPath = useRef(null);
+  const hasAudio = useMemo(() => filtered.some(item => item.type === 'audio'), [filtered]);
+  // 'play' and 'ended' do not bubble, so the playlist listens for them at the window in capture phase.
+  useEffect(() => {
+    const onPlay = event => {
+      if (event.target?.tagName !== 'AUDIO') return;
+      lastAudioPath.current = event.target.closest('[data-feed-path]')?.dataset.feedPath || null;
+    };
+    const onEnded = event => {
+      if (event.target?.tagName !== 'AUDIO' || !playlist.current.audioContinue) return;
+      const path = event.target.closest('[data-feed-path]')?.dataset.feedPath;
+      const index = playlist.current.filtered.findIndex(item => item.type === 'audio' && item.path === path);
+      if (index < 0) return;
+      const next = playlist.current.filtered.slice(index + 1).find(item => item.type === 'audio');
+      if (!next) return;
+      playlist.current.jumpToFile(next);
+      setPendingPlay(next.path);
+    };
+    window.addEventListener('play', onPlay, true);
+    window.addEventListener('ended', onEnded, true);
+    return () => {
+      window.removeEventListener('play', onPlay, true);
+      window.removeEventListener('ended', onEnded, true);
+    };
+  }, []);
+  // Play the queued next track once its card has rendered (a new chunk or a raised limit may have just mounted it).
+  useEffect(() => {
+    if (!pendingPlay) return;
+    const card = [...(scrolling.current?.querySelectorAll('[data-feed-path]') || [])]
+      .find(element => element.dataset.feedPath === pendingPlay);
+    const player = card?.querySelector('audio');
+    if (!player) return;
+    player.playbackRate = playlist.current.playbackRate;
+    player.play().catch(() => {});
+    setPendingPlay(null);
+  }, [pendingPlay, shown]);
+  // '-' and '+' change the current track's speed; the same speed carries over to the next track.
+  useEffect(() => {
+    const rate = event => {
+      if (!['-', '_', '+', '='].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+      const target = event.target;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return;
+      const players = [...(scrolling.current?.querySelectorAll('audio') || [])];
+      const player = players.find(element => !element.paused && !element.ended)
+        || players.find(element => (element.closest('[data-feed-path]')?.dataset.feedPath) === lastAudioPath.current);
+      if (!player) return;
+      const step = event.key === '-' || event.key === '_' ? -0.1 : 0.1;
+      const next = Math.min(3, Math.max(0.5, Math.round((playlist.current.playbackRate + step) * 10) / 10));
+      player.playbackRate = next;
+      setPlaybackRate(next);
+    };
+    window.addEventListener('keydown', rate);
+    return () => window.removeEventListener('keydown', rate);
+  }, []);
   // Right-click (or two-finger click): while reading, it stops; otherwise highlighted text is read aloud.
   const readAloud = useReadAloud();
   const readSelection = event => {
@@ -482,7 +556,7 @@ export default function FeedViewer({ onOpenReader }) {
       </nav>}
       <div className="feed-scroll" ref={scrolling} tabIndex={-1} onContextMenu={readSelection}>
         <div className="feed-column">
-          <div className="feed-page-heading"><div><p>YOUR PERSONAL STREAM</p><h1>{FILTERS.find(([type]) => type === filter)[1]}</h1><div className="feed-subtitle">A little space for everything you save.</div></div><div className="feed-heading-actions"><button className={`feed-sort${sort !== 'recent' ? ' is-active' : ''}`} onClick={() => setSort(value => SORTS[value].next)} aria-pressed={sort !== 'recent'} title="Cycle: newest save, filename A–Z, or folder by folder (folders A–Z, files A–Z inside)">Sort: {SORTS[sort].label}</button><button className={`txt-md-toggle-btn feed-format-toggle${formattedNotes ? ' active' : ''}`} onClick={() => setFormattedNotes(value => !value)} aria-pressed={formattedNotes} title="Toggle formatted view (bullets * lines, auto-link, paragraphs)">TXT&gt;MD</button>{feed.hasFolder && !feed.stopped && <button className="feed-refresh" onClick={feed.refresh} aria-label="Refresh folder" title="Refresh folder">↻</button>}</div></div>
+          <div className="feed-page-heading"><div><p>YOUR PERSONAL STREAM</p><h1>{FILTERS.find(([type]) => type === filter)[1]}</h1><div className="feed-subtitle">A little space for everything you save.</div></div><div className="feed-heading-actions"><button className={`feed-sort${sort !== 'recent' ? ' is-active' : ''}`} onClick={() => setSort(value => SORTS[value].next)} aria-pressed={sort !== 'recent'} title="Cycle: newest save, creation date (oldest first), filename A–Z, or folder by folder (folders A–Z, files A–Z inside)">Sort: {SORTS[sort].label}</button>{hasAudio && <button className={`feed-audio-continue${audioContinue ? ' is-active' : ''}`} onClick={() => setAudioContinue(value => !value)} aria-pressed={audioContinue} title={audioContinue ? 'When a track ends, play the next audio file in this list. Press - or + to change speed.' : 'Stop after the current track. Press - or + to change speed.'}>Continue · {playbackRate.toFixed(1)}x</button>}<button className={`txt-md-toggle-btn feed-format-toggle${formattedNotes ? ' active' : ''}`} onClick={() => setFormattedNotes(value => !value)} aria-pressed={formattedNotes} title="Toggle formatted view (bullets * lines, auto-link, paragraphs)">TXT&gt;MD</button>{feed.hasFolder && !feed.stopped && <button className="feed-refresh" onClick={feed.refresh} aria-label="Refresh folder" title="Refresh folder">↻</button>}</div></div>
           <label className="feed-search"><span aria-hidden="true">⌕</span><input ref={search} type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search filenames, notes, or #tags" aria-label="Search feed" /><kbd>/</kbd></label>
           {feed.hasFolder && (scope || folders.length > 0) && <div className="feed-tree">
             <nav className="feed-crumbs" aria-label="Folder path">

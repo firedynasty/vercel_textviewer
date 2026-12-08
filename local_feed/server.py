@@ -29,7 +29,12 @@ TYPES = {
     '.pdf': 'pdf',
     **dict.fromkeys(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.avif', '.bmp', '.svg'), 'image'),
     **dict.fromkeys(('.mp4', '.webm', '.mov', '.m4v', '.ogv'), 'video'),
+    **dict.fromkeys(('.mp3', '.m4a', '.wav', '.aac', '.flac', '.ogg', '.opus'), 'audio'),
 }
+# Python's MIME table misses several audio formats; browsers need the right type to stream them.
+for _extension, _mime in {'.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.aac': 'audio/aac',
+                          '.flac': 'audio/flac', '.ogg': 'audio/ogg', '.opus': 'audio/ogg'}.items():
+    mimetypes.add_type(_mime, _extension)
 IGNORED = {'node_modules', '__pycache__'}
 EDITOR_APP = 'CotEditor'
 EDITABLE = ('.txt', '.md', '.markdown')
@@ -178,9 +183,12 @@ class Feed:
                         path = content_path(self.folder, relative)
                         stat = path.stat()
                         version = f'{stat.st_mtime_ns}:{stat.st_size}'
+                        # Creation time exists on macOS/BSD filesystems; elsewhere fall back to modified.
+                        birthtime = getattr(stat, 'st_birthtime', None)
                         item = {
                             'path': relative, 'name': name, 'type': kind,
                             'modified': stat.st_mtime_ns / 1_000_000,
+                            'created': (birthtime or stat.st_mtime) * 1000,
                             'size': stat.st_size,
                             'url': f'{self.base}/files/{quote(relative)}?v={version}',
                         }

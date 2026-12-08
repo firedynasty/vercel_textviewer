@@ -103,6 +103,7 @@
 .feed-file-icon { width: 37px; height: 37px; flex-shrink: 0; display: grid; place-items: center; background: #eaf0e8; color: #507650; border-radius: 9px; font-family: Georgia, serif; font-size: 18px; }
 .feed-file-icon--image { background: #edf0f7; color: #627c9d; }
 .feed-file-icon--video { background: #f6eee5; color: #af8652; font-size: 14px; }
+.feed-file-icon--audio { background: #efeaf6; color: #71599c; font-size: 16px; }
 .feed-file-icon--pdf { background: #f6eae6; color: #a25e4c; font: 600 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
 .feed-pdf-link { display: flex; align-items: center; gap: 12px; padding: 20px 23px; color: var(--feed-accent); text-decoration: none; font-size: 13px; }
 .feed-pdf-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -116,8 +117,8 @@
 .feed-rename button { font-size: 11px; padding: 6px 9px; border: 1px solid var(--feed-line); border-radius: 6px; background: var(--feed-panel); }
 .feed-rename .feed-file-warning { flex: 1 0 100%; padding: 0; color: #bc4646; }
 .feed-pdf-rename { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 0 23px 15px; font-size: 11px; color: var(--feed-muted); }
-.feed-app .feed-sort, .feed-app .feed-expand-all { padding: 7px 10px; border: 1px solid var(--feed-line); border-radius: 6px; background: var(--feed-panel); color: var(--feed-muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
-.feed-app .feed-sort.is-active, .feed-app .feed-sort:hover, .feed-app .feed-expand-all.is-active, .feed-app .feed-expand-all:hover { color: var(--feed-accent); border-color: var(--feed-accent); background: var(--feed-bg); }
+.feed-app .feed-sort, .feed-app .feed-audio-continue, .feed-app .feed-expand-all { padding: 7px 10px; border: 1px solid var(--feed-line); border-radius: 6px; background: var(--feed-panel); color: var(--feed-muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.feed-app .feed-sort.is-active, .feed-app .feed-sort:hover, .feed-app .feed-audio-continue.is-active, .feed-app .feed-audio-continue:hover, .feed-app .feed-expand-all.is-active, .feed-app .feed-expand-all:hover { color: var(--feed-accent); border-color: var(--feed-accent); background: var(--feed-bg); }
 .feed-card-heading p span { padding: 0 4px; }
 .feed-note { padding: 0 23px 10px; }
 .feed-note--clipped { max-height: 320px; overflow: hidden; mask-image: linear-gradient(#000 85%, #0000); }
@@ -145,6 +146,8 @@
 .feed-image-button { display: block; width: 100%; border: 0; background: transparent; }
 .feed-media img { width: 100%; max-height: 620px; object-fit: contain; display: block; }
 .feed-media video { display: block; width: 100%; max-height: 620px; min-height: 240px; background: #151b16; }
+.feed-media audio { display: block; width: 100%; }
+.feed-media:has(> audio) { min-height: 0; padding: 20px 23px; }
 .feed-media-error { padding: 40px 25px; line-height: 1.8; }
 .feed-file-warning { font-size: 12px; padding: 10px 23px; color: var(--feed-muted); }
 .feed-muted { color: var(--feed-muted); }

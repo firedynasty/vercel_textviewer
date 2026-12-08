@@ -11,7 +11,7 @@ export const CHAT_PAGES = [
   ['quiz-chat', 'Quiz chat'],
 ];
 
-const ICONS = { note: 'Aa', image: '▧', video: '▶', pdf: 'PDF' };
+const ICONS = { note: 'Aa', image: '▧', video: '▶', audio: '♪', pdf: 'PDF' };
 const selectable = item => item.type === 'note' && Boolean(item.text?.trim());
 
 export default function FeedFileList({ items, sort, chunk, chunkSize, chunked, chunkItems, currentPaths, picked,

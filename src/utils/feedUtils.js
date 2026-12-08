@@ -8,6 +8,7 @@ export function feedType(name) {
   if (extension === 'pdf') return 'pdf';
   if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'avif', 'bmp', 'svg'].includes(extension)) return 'image';
   if (['mp4', 'webm', 'mov', 'm4v', 'ogv'].includes(extension)) return 'video';
+  if (['mp3', 'm4a', 'wav', 'aac', 'flac', 'ogg', 'opus'].includes(extension)) return 'audio';
   return null;
 }
 
@@ -36,6 +37,8 @@ function folderOrder(a, b) {
 export function sortItems(items, mode) {
   if (mode === 'name') return [...items].sort((a, b) => byReading(a.name, b.name) || a.path.localeCompare(b.path));
   if (mode === 'folder') return [...items].sort(folderOrder);
+  // 'created' puts the oldest creation first; feeds without a creation date (Dropbox) fall back to modified.
+  if (mode === 'created') return [...items].sort((a, b) => (a.created ?? a.modified) - (b.created ?? b.modified) || byReading(a.name, b.name) || a.path.localeCompare(b.path));
   return items;
 }
 
